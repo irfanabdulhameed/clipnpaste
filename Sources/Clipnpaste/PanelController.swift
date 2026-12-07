@@ -14,7 +14,8 @@ final class PanelController {
 
     let store: any ClipStore
     let watcher: any ClipboardWatcher
-    let panel = ClipPanel()
+    /// The window. Replaced by a fresh one when macOS won't show it on the Space in front (`showOnActiveSpace`).
+    private(set) var panel = ClipPanel()
     let root = PanelRootView()
     let model: PanelModel
     let surface: GlassSurface
@@ -113,14 +114,7 @@ final class PanelController {
 
         root.wantsLayer = true
         root.addSubview(surface)
-        panel.testDriven = DebugFlags.drivesPanel
-        panel.ignoresMouseEvents = false
-        panel.contentView = root
-        panel.router = { [unowned self] in self.route($0) }
-        panel.onResignKey = { [unowned self] in
-            // A drag into another app may take the keyboard; the panel stays for the next drag.
-            if self.drag == nil, !DebugFlags.drivesPanel { self.close() }
-        }
+        setUpPanel()
         root.onMouseMoved = { [unowned self] p in
             self.hover(at: p)
             self.updatePassThrough(self.panel.convertPoint(toScreen: p))
@@ -187,13 +181,15 @@ final class PanelController {
     // MARK: Open and close
 
     func toggle() {
+        trace("shortcut pressed: \(phase), visible \(panel.isVisible), key \(panel.isKeyWindow), pointer \(Self.point(NSEvent.mouseLocation)), front \(Self.appName(NSWorkspace.shared.frontmostApplication))")
         recoverIfStuck()
-        isOpen ? close() : open()
+        isOpen ? close(because: "shortcut") : open()
     }
 
     func open() {
         recoverIfStuck()
         if phase == .closing {
+            trace("re-aimed mid-exit")
             MotionClock.shared.use(screen: screen)
             return reopenMidExit()
         }
@@ -237,14 +233,59 @@ final class PanelController {
         phase = .opening
         panel.ignoresMouseEvents = false
         panel.orderFrontRegardless()
+        showOnActiveSpace()
         Diagnostics.shared.orderedFront(on: screen)
         takeInput()
         refreshHover()
         updatePassThrough()
         mark("ordered front")
+        openedAt = CACurrentMediaTime()
+        trace("opened on \(Self.screenName(screen)) \(Self.rect(screen?.frame ?? .zero)), window \(Self.rect(panel.frame)), on active space \(panel.isOnActiveSpace), key \(panel.isKeyWindow), front \(Self.appName(previousApp))")
+        checkShown()
         if DebugFlags.demoStates { applyDemoStates() }
         logOpen(ms: (CACurrentMediaTime() - started) * 1000)
         if DebugFlags.logGeometry { debugLog("open steps: " + marks.map { "\($0.0) \(String(format: "%.1f", $0.1))" }.joined(separator: ", ")) }
+    }
+
+    // MARK: The window
+
+    /// Wires the window: the content, the event router and closing when it loses the keyboard.
+    private func setUpPanel() {
+        panel.testDriven = DebugFlags.drivesPanel
+        panel.ignoresMouseEvents = false
+        panel.contentView = root
+        panel.router = { [unowned self] in self.route($0) }
+        panel.onResignKey = { [unowned self] in
+            // A drag into another app may take the keyboard; the panel stays for the next drag.
+            if self.drag == nil, !DebugFlags.drivesPanel { self.close(because: "lost the keyboard to \(self.keyHolder)") }
+        }
+    }
+
+    /// Over a full-screen app, macOS can put the long-lived window on that display's desktop Space
+    /// behind it instead of the full-screen Space in front: ordered in and holding the keyboard,
+    /// yet out of sight, so the shortcut seemed to do nothing and the next press closed it. A
+    /// window made fresh lands on the Space in front, so after asking once more, the window is
+    /// replaced (the content moves across) and shown again.
+    private func showOnActiveSpace() {
+        guard !panel.isOnActiveSpace, !DebugFlags.drivesPanel else { return }
+        trace("not on the Space in front; ordering it in again")
+        let behavior = panel.collectionBehavior
+        panel.orderOut(nil)
+        panel.collectionBehavior = []
+        panel.collectionBehavior = behavior
+        panel.orderFrontRegardless()
+        guard !panel.isOnActiveSpace else { return trace("on the Space in front after ordering it in again") }
+        let old = panel
+        let frame = old.frame
+        old.router = nil
+        old.onResignKey = nil
+        old.orderOut(nil)
+        old.contentView = nil
+        panel = ClipPanel()
+        setUpPanel()
+        panel.setFrame(frame, display: false)
+        panel.orderFrontRegardless()
+        trace("a new window: on the Space in front \(panel.isOnActiveSpace)")
     }
 
     // MARK: Stuck transitions
@@ -301,7 +342,8 @@ final class PanelController {
     /// once rather than on an exit that may never get a frame.
     private func screensChanged() {
         MotionClock.shared.reconnect()
-        if isOpen { close() }
+        trace("screens changed or woke: \(phase)")
+        if isOpen { close(because: "screens changed") }
         if phase == .closing { cutExit() }
     }
 
@@ -316,6 +358,42 @@ final class PanelController {
         updatePassThrough()
     }
 
+    // MARK: Trace
+
+    /// When the panel was last ordered front.
+    private var openedAt: CFTimeInterval = 0
+
+    /// One line per shortcut press, open and close, in the unified log (`log show --predicate
+    /// 'subsystem == "com.irfanabdulhameed.clipnpaste"'`), so a press that shows nothing can be traced.
+    func trace(_ s: String) {
+        guard !DebugFlags.drivesPanel else { return }
+        appLog("trace: " + s)
+    }
+
+    /// A moment after the open: is the panel really on screen, and does it still hold the keyboard?
+    private func checkShown() {
+        guard !DebugFlags.drivesPanel else { return }
+        let at = openedAt
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.openedAt == at else { return }
+                let onScreen = self.panel.occlusionState.contains(.visible)
+                self.trace("250 ms after the open: \(self.phase), visible \(self.panel.isVisible), unoccluded \(onScreen), on active space \(self.panel.isOnActiveSpace), key \(self.panel.isKeyWindow), opacity \(String(format: "%.2f", self.rise.op.v)), front \(Self.appName(NSWorkspace.shared.frontmostApplication))")
+            }
+        }
+    }
+
+    /// Who has the keyboard now: one of our windows, or the app in front.
+    var keyHolder: String {
+        if let w = NSApp.keyWindow { return "our window \(type(of: w))" }
+        return Self.appName(NSWorkspace.shared.frontmostApplication)
+    }
+
+    static func appName(_ app: NSRunningApplication?) -> String { app?.bundleIdentifier ?? app?.localizedName ?? "none" }
+    static func screenName(_ s: NSScreen?) -> String { s?.localizedName ?? "no screen" }
+    static func point(_ p: NSPoint) -> String { "\(Int(p.x)),\(Int(p.y))" }
+    static func rect(_ r: NSRect) -> String { "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))×\(Int(r.height))" }
+
     /// The keyboard and the global monitors, while the panel is open.
     private func takeInput() {
         // A self-test or scene run drives the panel with its own events: it never takes the
@@ -323,7 +401,7 @@ final class PanelController {
         guard !DebugFlags.drivesPanel else { return }
         panel.makeKey()
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated { self?.close(because: "click in another app") }
         }
         // Outside the glass the window lets clicks through to the apps below; this notices the
         // pointer coming back over the glass.
@@ -334,8 +412,10 @@ final class PanelController {
 
     /// Input stops at once; the panel then leaves on its exit motion and is ordered out when it
     /// ends (`finishClose`). Clicks go through to the apps below while it leaves.
-    func close() {
+    func close(because reason: String = "other") {
         guard isOpen else { return }
+        let ms = Int((CACurrentMediaTime() - openedAt) * 1000)
+        trace("close (\(reason)) \(ms) ms after the open, \(phase), opacity \(String(format: "%.2f", rise.op.v)), key \(panel.isKeyWindow)")
         phase = .closing
         for m in [clickMonitor, moveMonitor] { if let m { NSEvent.removeMonitor(m) } }
         clickMonitor = nil
@@ -385,6 +465,7 @@ final class PanelController {
         glass.h.set(targetHeight)
         MotionClock.shared.flush()
         Diagnostics.shared.closed()
+        trace("ordered out")
     }
 
     /// Pasteboard privacy set to ask or deny: the second banner.
@@ -502,7 +583,7 @@ final class PanelController {
         case .leftMouseUp:
             return mouseUp(event)
         case .rightMouseDown, .otherMouseDown:
-            if case .outside = hit(event.locationInWindow) { close() }
+            if case .outside = hit(event.locationInWindow) { close(because: "click outside the glass") }
             return nil
         case .scrollWheel:
             guard strip == .full, pill == nil, drag == nil else { return nil }
@@ -538,7 +619,7 @@ final class PanelController {
         }
         switch Int(e.keyCode) {
         case kVK_Escape:
-            close()
+            close(because: "Esc")
         case kVK_LeftArrow, kVK_RightArrow:
             let d = Int(e.keyCode) == kVK_LeftArrow ? -1 : 1
             if cmd && opt {
@@ -586,7 +667,7 @@ final class PanelController {
         let p = event.locationInWindow
         switch hit(p) {
         case .outside:
-            close()
+            close(because: "click outside the glass")
             return nil
         case .panel:
             return event
@@ -894,7 +975,7 @@ final class PanelController {
         lastPasteAt = started
         let target = previousApp
         let screen = self.screen
-        close()
+        close(because: "paste")
         if let target, !target.isTerminated, !target.isActive { target.activate() }
         guard let count = Paster.write(clip) else { return }
         watcher.markOwnWrite(changeCount: count)

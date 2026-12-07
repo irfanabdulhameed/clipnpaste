@@ -38,8 +38,8 @@ struct AboutSection: View {
             Section {
                 UpdateStatusRows(updater: updater)
                 Toggle(isOn: $prefs.checkForUpdates) {
-                    Text("Check for updates automatically")
-                    Text("Once a day, without interrupting you. A new version shows in the menu-bar menu.")
+                    Text("Update automatically")
+                    Text("Once a day, a new version installs itself and Clipnpaste reopens, never while you use the panel. Your clips and settings are kept.")
                 }
             }
 

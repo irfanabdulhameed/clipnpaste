@@ -197,6 +197,7 @@ extension PanelController {
     func opened() {
         guard phase == .opening else { return }
         phase = .open
+        trace("rise ended: open, key \(panel.isKeyWindow)")
         Diagnostics.shared.riseEnded()
     }
 

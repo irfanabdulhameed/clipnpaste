@@ -51,7 +51,7 @@ Every text and image you copy is saved. Press <kbd>⌃</kbd><kbd>⌘</kbd><kbd>V
 2. Open it. It isn't notarized yet, so macOS blocks it the first time: click **Done**, then go to **System Settings › Privacy & Security** and click **Open Anyway**.
 3. Turn on **Accessibility** for Clipnpaste in **System Settings › Privacy & Security › Accessibility**. It's used only to send <kbd>⌘</kbd><kbd>V</kbd> to your app. Without it, the clip is put on the clipboard and you paste it yourself.
 
-Updates: Clipnpaste checks GitHub once a day and shows **Update to …** in its menu. Turn this off in **Settings › About**.
+Updates: Clipnpaste checks GitHub once a day and installs a new version by itself, never while you use the panel. Turn this off in **Settings › About**.
 
 ## Usage
 

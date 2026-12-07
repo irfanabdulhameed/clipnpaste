@@ -53,7 +53,7 @@ public final class Preferences {
     public var captureUniversalClipboard = true { didSet { put(captureUniversalClipboard, .captureUniversalClipboard) } }
 
     // Updates
-    /// Settings › About › Check for updates automatically: at most once a day, silently.
+    /// Settings › About › Update automatically: at most once a day, silently, and a newer version installs itself.
     public var checkForUpdates = true { didSet { put(checkForUpdates, .checkForUpdates) } }
     /// When GitHub was last asked, by hand or by itself.
     public var lastUpdateCheck: Date? { didSet { put(lastUpdateCheck?.timeIntervalSince1970, .lastUpdateCheck) } }

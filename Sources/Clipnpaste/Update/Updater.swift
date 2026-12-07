@@ -30,10 +30,10 @@ enum UpdateClient {
 
 /// The updater behind Settings › About and the menu-bar menu.
 ///
-/// By hand: Check for updates shows every step. By itself (Check for updates automatically, on by
-/// default): about 10 s after launch, then at most once a day, silently; a newer version only
-/// adds "Update to X…" to the menu-bar menu. Installing never happens in the middle of a paste or
-/// a drag, and touches only the app bundle.
+/// By hand: Check for updates shows every step. By itself (Update automatically, on by default):
+/// about 10 s after launch, then at most once a day, silently; a newer version is downloaded,
+/// installed and relaunched on its own, and stays in the menu-bar menu as "Update to X…" if that
+/// fails. Installing never happens in the middle of a paste or a drag, and touches only the app bundle.
 @MainActor @Observable
 final class Updater {
     enum State: Equatable {
@@ -132,6 +132,12 @@ final class Updater {
             pending = release
             // A silent find shows in About only when About isn't busy with something else.
             if !silently || state == .idle || state == .upToDate || state == .notPublic { state = .available(release) }
+            // Update automatically: a find by the daily check installs itself, once the panel is
+            // closed and no paste or drag is under way (the installer waits for that).
+            if silently, prefs.checkForUpdates, !UpdateDebug.isOn {
+                appLog("update: installing \(release.version) by itself")
+                install()
+            }
         case .success(.upToDate):
             pending = nil
             if !silently { state = .upToDate }
