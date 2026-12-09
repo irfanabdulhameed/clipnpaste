@@ -3,7 +3,7 @@ import AppKit
 /// The main menu: shown in the menu bar only while the app is in the Dock, but always there for
 /// key equivalents. ⌘, opens Settings from anywhere, the panel included. The other commands
 /// stand aside while the non-activating panel has the keyboard, so its keys keep reaching it
-/// (⌘Q in the panel does nothing, as before).
+/// (⌘Q does nothing anywhere in the app).
 @MainActor
 final class AppMenu: NSObject, NSMenuItemValidation {
     private let openSettings: () -> Void
@@ -31,7 +31,9 @@ final class AppMenu: NSObject, NSMenuItemValidation {
         app.addItem(others)
         app.addItem(item("Show All", #selector(showAll)))
         app.addItem(.separator())
-        app.addItem(item("Quit Clipnpaste", #selector(quit), "q"))
+        // No ⌘Q anywhere: Clipnpaste lives in the background, so ⌘Q meant for another app must not
+        // quit it. Quit is a click in this menu or the menu bar icon's menu.
+        app.addItem(item("Quit Clipnpaste", #selector(quit)))
 
         let window = NSMenu(title: "Window")
         window.addItem(item("Close", #selector(closeWindow), "w"))

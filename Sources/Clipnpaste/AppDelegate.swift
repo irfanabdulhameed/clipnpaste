@@ -109,6 +109,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    /// ⌘Q never quits Clipnpaste, whatever had the keyboard (the menu bar menu, Settings, the panel).
+    /// Quit is a click on Quit Clipnpaste; logout, restart and the updater's relaunch are not keys.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let event = NSApp.currentEvent, event.type == .keyDown,
+           event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers?.lowercased() == "q" {
+            appLog("quit: ignored ⌘Q")
+            return .terminateCancel
+        }
+        appLog("quit: terminating")
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         environment?.watcher.stop()
         DemoExtras.cleanUp()

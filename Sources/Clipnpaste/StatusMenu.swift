@@ -65,7 +65,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(welcomeItem)
         menu.addItem(checkItem)
         menu.addItem(settingsItem)
-        menu.addItem(withTitle: "Quit Clipnpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        // No ⌘Q: a stray ⌘Q while this menu is open must never quit the app. Quit is a click only.
+        menu.addItem(withTitle: "Quit Clipnpaste", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = menu
         shortcuts.onChange = { [weak self] in self?.refresh() }
         refresh()
