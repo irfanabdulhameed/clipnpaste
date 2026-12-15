@@ -32,6 +32,10 @@ struct PillDrag {
     var velocity = VelocityTracker()
     /// −1 at the lower limit, 1 at the upper one, 0 between.
     var limit = 0
+    /// Pulled down far enough below one row that letting go closes the panel.
+    var willClose = false
+    /// The panel has been pulled below one row during this drag.
+    var pulled = false
 }
 
 struct HistoryState {
@@ -200,7 +204,14 @@ extension PanelController {
         panel.ignoresMouseEvents = false
     }
 
-    /// The height follows the pointer 1:1 from the grab point; past a limit it rubber-bands.
+    /// Points the pill must be pulled below one row for a still release to close the panel.
+    var pullToClose: Double { Double(model.geometry.grid.minHeight) * 0.35 }
+    /// Downward speed (pt/s) at which a release below one row closes the panel however short the pull.
+    static let flickToClose = 500.0
+
+    /// The height follows the pointer 1:1 from the grab point; past the top it rubber-bands. Below
+    /// one row the whole panel follows the pointer down instead, out of the bottom edge, as a sheet
+    /// does: let go far enough down, or flicking down, and it closes.
     func pillMove(_ e: NSEvent) {
         guard var st = pill else { return }
         let y = pillScreenY(e)
@@ -210,28 +221,54 @@ extension PanelController {
         let raw = st.h0 + Double(y - st.y0)
         st.raw = raw
         let h = Motion.reduce ? min(max(raw, lo), hi) : RubberBand.apply(raw, min: lo, max: hi)
-        let limit = raw >= hi ? 1 : (raw <= lo ? -1 : 0)
+        let pull = max(lo - raw, 0)
+        let limit = raw >= hi ? 1 : 0
         var tick = limit != 0 && limit != st.limit
         st.limit = limit
+        let willClose = pull >= pullToClose
+        if willClose != st.willClose { tick = true }
+        st.willClose = willClose
+        if pull > 0 { st.pulled = true }
         pill = st
-        glass.h.set(h)
+        glass.h.set(max(h, lo))
+        if st.pulled {
+            rise.y.set(pull)
+            // A pull during the rise takes the rise over; the panel counts as open.
+            if phase == .opening { opened() }
+        }
         let k = g.rowsShown(height: h)
         if k != board.rowsShown {
             setRowsShown(k)
             tick = true
         }
         if tick { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
-        // Up only at one row, down only at three.
-        let dirs: NSCursor.FrameResizeDirection.Set = h <= lo + 0.5 ? .outward : (h >= hi - 0.5 ? .inward : .all)
+        // Down only at three rows; at one row down still pulls the panel away.
+        let dirs: NSCursor.FrameResizeDirection.Set = h >= hi - 0.5 ? .inward : .all
         Self.resizeCursor(dirs).set()
     }
 
     /// Released: the height is projected forward by 0.12 s of the release speed and snaps to the
     /// nearest whole row on `arrive`, starting with the drag's speed, no overshoot. From a
-    /// rubber-banded height it returns to the limit on `quick`.
+    /// rubber-banded height it returns to the limit on `quick`. Pulled down below one row, it closes
+    /// (pulled 35 % of a row's height, or flicked down), or else slides back up on `quick`.
     func pillUp(_ e: NSEvent?, cancel: Bool = false) {
         guard let st = pill else { return }
         pill = nil
+        let now = e.map(eventTime) ?? ProcessInfo.processInfo.systemUptime
+        let pull = st.pulled ? rise.y.v : 0
+        if pull > 0.5, !cancel {
+            let down = -st.velocity.velocity(at: now).y
+            if st.willClose || (pull >= 8 && down >= Self.flickToClose) {
+                debugLog("pill: pulled down \(Int(pull)) pt at \(Int(down)) pt/s → close")
+                board.concealOn = false
+                board.applyConceal()
+                close(because: "pill pulled down")
+                return
+            }
+        }
+        if pull > 0 {
+            if Motion.reduce { rise.y.set(0) } else { rise.y.spring(to: 0, duration: Motion.quick, velocity: 0) }
+        }
         var over = false
         if let e, case .pill = hit(e.locationInWindow) { over = true }
         pillHovered = over
@@ -239,7 +276,7 @@ extension PanelController {
         (over ? Self.resizeCursor(.all) : NSCursor.arrow).set()
         let g = model.geometry.grid
         let lo = Double(g.minHeight), hi = Double(g.maxHeight)
-        let v = cancel ? 0 : st.velocity.velocity(at: e.map(eventTime) ?? ProcessInfo.processInfo.systemUptime).y
+        let v = cancel ? 0 : st.velocity.velocity(at: now).y
         var k: Int
         var duration = Motion.arrive
         var velocity: Double? = v

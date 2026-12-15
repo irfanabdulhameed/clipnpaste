@@ -219,22 +219,23 @@ extension PanelController {
         check("pill: a still release snaps to 2 rows", rows == 2 && abs(glass.h.v - Double(grid.height(rows: 2))) < 0.01, "rows \(rows), h \(glass.h.v)")
         noOvershoot("pill snap", from: Double(grid.minHeight) + Double(lift), to: Double(grid.height(rows: 2)))
 
-        // Past the lower limit it rubber-bands, then returns to the limit.
+        // Below one row the whole panel follows the pointer down; a short pull slides back up.
         let p1 = pillPoint()
         mouse(.leftMouseDown, p1)
-        let pull = CGFloat(grid.height(rows: 2) - grid.minHeight) + 100
+        let short = min(30, pullToClose / 2)
+        let pull = CGFloat(grid.height(rows: 2) - grid.minHeight) + CGFloat(short)
         for i in 1...12 {
             mouse(.leftMouseDragged, NSPoint(x: p1.x, y: p1.y - pull * CGFloat(i) / 12))
             await wait(16)
         }
-        let banded = Motion.reduce ? Double(grid.minHeight) : Double(grid.minHeight) - RubberBand.offset(100)
-        check("pill: 100 pt past one row shows \(String(format: "%.1f", banded)) pt\(Motion.reduce ? " (hard stop)" : " (rubber band)")",
-              abs(glass.h.v - banded) < 0.1, "h \(glass.h.v)")
+        check("pill: \(Int(short)) pt below one row the panel follows down 1:1 at one row's height",
+              abs(rise.y.v - short) < 0.1 && glass.h.v == Double(grid.minHeight), "drop \(rise.y.v), h \(glass.h.v)")
+        await wait(150)
         resetProbe()
         mouse(.leftMouseUp, NSPoint(x: p1.x, y: p1.y - pull), after: 150)
         await settle()
-        check("pill: back to 1 row", rows == 1 && model.mode == .row)
-        noOvershoot("rubber band return", from: banded, to: Double(grid.minHeight))
+        check("pill: a short pull slides back up and stays open at 1 row",
+              phase == .open && rise.y.v == 0 && rows == 1 && model.mode == .row, "phase \(phase), drop \(rise.y.v), rows \(rows)")
 
         // A fast flick up past 3 rows rubber-bands and settles at 3.
         let p2 = pillPoint()
@@ -257,6 +258,24 @@ extension PanelController {
         for _ in 1..<grid.maxRows { key(kVK_DownArrow, .option) }
         await settle()
         check("⌥↓ back to 1 row", rows == 1)
+
+        // Pulled down far enough below one row, the panel closes; then it opens again for the rest.
+        let p3 = pillPoint()
+        mouse(.leftMouseDown, p3)
+        let far = CGFloat(pullToClose) + 20
+        for i in 1...12 {
+            mouse(.leftMouseDragged, NSPoint(x: p3.x, y: p3.y - far * CGFloat(i) / 12))
+            await wait(16)
+        }
+        await wait(150)
+        mouse(.leftMouseUp, NSPoint(x: p3.x, y: p3.y - far), after: 150)
+        check("pill: pulled \(Int(far)) pt down, the panel closes", phase == .closing && rise.y.dest > Double(far), "phase \(phase)")
+        // Re-aimed mid-exit (the shortcut again), so it stays on this screen for the checks below.
+        await wait(60)
+        open()
+        await settle()
+        check("pill: re-opened mid-exit, back at rest at 1 row", phase == .open && rows == 1 && rise.y.v == 0 && rise.op.v == 1,
+              "phase \(phase), drop \(rise.y.v)")
 
         // History: ⌘Y in, paging older clips as you scroll, ⌘Y out.
         let now = Date()
