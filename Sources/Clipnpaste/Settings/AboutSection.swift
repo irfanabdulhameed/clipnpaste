@@ -4,6 +4,7 @@ import ClipnpasteCore
 
 struct AboutSection: View {
     static let repository = URL(string: "https://github.com/irfanabdulhameed/clipnpaste")!
+    static let privacyPolicy = URL(string: "https://irfanabdulhameed.vercel.app/clipnpaste/privacy/")!
 
     let updater: Updater
 
@@ -58,6 +59,10 @@ struct AboutSection: View {
                 LabeledContent("Source code") {
                     Button("Open on GitHub") { NSWorkspace.shared.open(Self.repository) }
                         .help(Self.repository.absoluteString)
+                }
+                LabeledContent("Privacy policy") {
+                    Button("Open in Browser") { NSWorkspace.shared.open(Self.privacyPolicy) }
+                        .help(Self.privacyPolicy.absoluteString)
                 }
                 LabeledContent("Licence", value: "MIT")
             }

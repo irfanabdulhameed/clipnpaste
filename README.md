@@ -77,10 +77,7 @@ Drag the pill at the top of the panel to resize it to one, two or three rows. Se
 
 ## Privacy
 
-- Clips stay on your Mac in `~/Library/Application Support/Clipnpaste` (SQLite + image files).
-- No account, sync, telemetry or analytics.
-- The only network request is the GitHub update check. It sends nothing about you or your clips.
-- To erase everything, quit Clipnpaste and delete that folder.
+Your clips stay on your Mac, in `~/Library/Application Support/Clipnpaste`. There is no account, sync or analytics, and the only network request is the update check to GitHub. Read the full policy in [PRIVACY.md](PRIVACY.md), or at [irfanabdulhameed.vercel.app/clipnpaste/privacy](https://irfanabdulhameed.vercel.app/clipnpaste/privacy/).
 
 ## Build from source
 
