@@ -662,7 +662,7 @@ final class Board {
     /// A button under the pointer pops 1.08 (the fill flip is the view's); a card hover is a flip only.
     private func hoverChanged(from old: (UUID?, CardButton?), to new: (UUID?, CardButton?)) {
         guard !Motion.reduce, let id = new.0, let b = new.1, old.0 != id || old.1 != b else { return }
-        if b == .copy, model.missing.contains(id) { return }
+        if b != .remove, model.missing.contains(id) { return }
         motions[id]?.cell?.look.anim(b).pop()
     }
 

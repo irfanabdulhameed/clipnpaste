@@ -26,7 +26,7 @@ struct ClipsCard: View {
         let selected = model.selection.contains(clip.id)
         let theme = model.theme
         CardView(clip: clip, state: state, geometry: ClipsModel.geometry, theme: theme, now: model.now,
-                 onMissing: { model.markMissing($0) }, look: motion.look)
+                 onMissing: { model.markMissing($0) }, look: motion.look, showsPreviewButton: false)
             .overlay {
                 if selected { ring(theme: theme, focused: model.ringFocused) }
             }

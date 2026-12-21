@@ -22,6 +22,8 @@ final class PanelController {
     let content: PanelContentView
     let board: Board
     let toast = Toast()
+    /// The preview modal (the eye button or Space). See PreviewController.swift.
+    private(set) lazy var preview = PreviewController(controller: self)
     private var storeToken: UUID?
     private var clickMonitor: Any?
     private var moveMonitor: Any?
@@ -257,7 +259,10 @@ final class PanelController {
         panel.router = { [unowned self] in self.route($0) }
         panel.onResignKey = { [unowned self] in
             // A drag into another app may take the keyboard; the panel stays for the next drag.
-            if self.drag == nil, !DebugFlags.drivesPanel { self.close(because: "lost the keyboard to \(self.keyHolder)") }
+            // The preview modal takes the keyboard while it is open; the panel stays behind it.
+            if self.drag == nil, !self.preview.holdsPanel, !DebugFlags.drivesPanel {
+                self.close(because: "lost the keyboard to \(self.keyHolder)")
+            }
         }
     }
 
@@ -417,6 +422,7 @@ final class PanelController {
         let ms = Int((CACurrentMediaTime() - openedAt) * 1000)
         trace("close (\(reason)) \(ms) ms after the open, \(phase), opacity \(String(format: "%.2f", rise.op.v)), key \(panel.isKeyWindow)")
         phase = .closing
+        preview.dismiss(returnKeyboard: false)
         for m in [clickMonitor, moveMonitor] { if let m { NSEvent.removeMonitor(m) } }
         clickMonitor = nil
         moveMonitor = nil
@@ -639,7 +645,9 @@ final class PanelController {
         case kVK_Return, kVK_ANSI_KeypadEnter:
             if !e.isARepeat { activateFocus() }
         case kVK_Space:
-            if model.focus != .card, !e.isARepeat { activateFocus() }
+            // Space on a card opens its preview, as Quick Look does in Finder.
+            guard !e.isARepeat else { return }
+            if model.focus == .card, let id = model.selectedID { showPreview(id) } else { activateFocus() }
         case kVK_Tab:
             cycleFocus(flags.contains(.shift) ? -1 : 1)
         case kVK_Delete, kVK_ForwardDelete:
@@ -685,7 +693,7 @@ final class PanelController {
             model.setPressed(id, nil)
             return nil
         case .button(let id, let b):
-            if b == .copy, model.missing.contains(id) { return nil }
+            if b != .remove, model.missing.contains(id) { return nil }
             press = Press(id: id, button: b, start: p)
             model.setPressed(id, b)
             return nil
@@ -745,7 +753,11 @@ final class PanelController {
         model.setPressed(nil, nil)
         if let b = p.button {
             if case .button(let id, let upOn) = hit(event.locationInWindow), upOn == b, id == p.id {
-                b == .copy ? copy(p.id) : remove(p.id)
+                switch b {
+                case .preview: showPreview(p.id)
+                case .copy: copy(p.id)
+                case .remove: remove(p.id)
+                }
             }
         } else if !p.moved {
             select(p.id, pop: .none)
@@ -787,11 +799,13 @@ final class PanelController {
         guard sy >= 0, !model.clips.isEmpty else { return .panel }
         let v = board.viewport
         guard let (id, l) = board.card(at: CGPoint(x: x + v.minX, y: sy + v.minY)) else { return .panel }
-        // 28 pt buttons, 6 pt from the right edge and 4 pt apart, centred in the 34 pt header.
+        // 28 pt buttons, 6 pt from the right edge and 4 pt apart, centred in the 34 pt header:
+        // preview, copy, remove.
         if l.y >= 3, l.y < 31 {
             let right = CGFloat(model.geometry.cardWidth - 6)
             if l.x >= right - 28, l.x < right { return .button(id, .remove) }
             if l.x >= right - 60, l.x < right - 32 { return .button(id, .copy) }
+            if l.x >= right - 92, l.x < right - 64 { return .button(id, .preview) }
         }
         return .card(id)
     }
@@ -926,7 +940,7 @@ final class PanelController {
     private func cycleFocus(_ d: Int) {
         guard let id = model.selectedID else { return }
         var zones: [FocusZone] = [.card]
-        if !model.missing.contains(id) { zones.append(.copy) }
+        if !model.missing.contains(id) { zones += [.preview, .copy] }
         zones.append(.remove)
         if historyEnabled { zones.append(.history) }
         let i = zones.firstIndex(of: model.focus) ?? 0
@@ -942,6 +956,7 @@ final class PanelController {
         guard let id = model.selectedID else { return }
         switch model.focus {
         case .card: paste(id)
+        case .preview: showPreview(id)
         case .copy: copy(id)
         case .remove: remove(id)
         case .history: break
@@ -961,10 +976,42 @@ final class PanelController {
         return false
     }
 
+    /// Opens the preview modal for a clip, grown out of its card. The card is selected first.
+    func showPreview(_ id: UUID) {
+        guard let clip = clip(id), isUsable(clip) else { return }
+        if model.selectedID != id { select(id, pop: .none) }
+        model.setHover(nil, nil)
+        preview.show(clip, from: cardScreenRect(id))
+    }
+
+    /// Where a card is drawn on screen now, if it is in view.
+    func cardScreenRect(_ id: UUID) -> NSRect? {
+        guard let r = board.currentRect(id) ?? board.restingRect(id) else { return nil }
+        let f = surface.frame, v = board.viewport
+        let top = f.maxY - CGFloat(PanelGrid.scrollTop) - (r.minY - v.minY)
+        let local = NSRect(x: f.minX + r.minX - v.minX, y: top - r.height, width: r.width, height: r.height)
+        guard local.intersects(f) else { return nil }
+        return panel.convertToScreen(local)
+    }
+
+    /// The preview's Return: paste the clip into the app you were in.
+    func pasteFromPreview(_ id: UUID) { paste(id) }
+
+    /// The preview's copy button or ⌘C with nothing selected: the card's own copy, checkmark included.
+    func copyFromPreview(_ id: UUID) { copy(id) }
+
+    /// The preview has gone: the panel takes the keyboard back.
+    func previewClosed() {
+        guard isOpen, !DebugFlags.drivesPanel else { return }
+        panel.makeKey()
+        refreshHover()
+    }
+
     /// Paste: order the panel out, hand focus back to the app you were in, write the clip,
     /// then send ⌘V once that app is active. Without permission, or under Secure Input,
     /// the clip stays on the clipboard and a toast says so.
     private func paste(_ id: UUID) {
+        preview.dismiss(returnKeyboard: false)
         guard let clip = clip(id), isUsable(clip) else { return }
         if let intercept = pasteInterceptor {
             intercept(id)
@@ -1000,6 +1047,11 @@ final class PanelController {
             }
             // A beat for the app's window to take the keyboard back from the panel.
             try? await Task.sleep(for: .milliseconds(30))
+            // The same for a preview that was open when the paste was picked.
+            if let self, self.preview.isKey {
+                self.preview.cut()
+                try? await Task.sleep(for: .milliseconds(30))
+            }
             // If the leaving panel kept the keyboard, the ⌘V would land in it: order it out now.
             if let self, self.panel.isKeyWindow {
                 self.cutExit()

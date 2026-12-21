@@ -38,6 +38,7 @@ Every text and image you copy is saved. Press <kbd>⌃</kbd><kbd>⌘</kbd><kbd>V
 |---|---|
 | **Liquid Glass panel** | Rises from the bottom of the screen, one to three rows of cards |
 | **Paste in place** | Arrow keys + <kbd>Return</kbd>, or click. Pastes into the app you were in |
+| **Preview** | Open any clip large: read long text and copy just the part you need, or see an image at full size |
 | **Drag in and out** | Reorder by dragging; drag a card into Finder, Mail or a text field |
 | **History by day** | <kbd>⌘</kbd><kbd>Y</kbd> groups everything under Today, Yesterday, … |
 | **Skips passwords** | Concealed and transient copies are never saved |
@@ -60,6 +61,8 @@ Updates: Clipnpaste checks GitHub once a day and installs a new version by itsel
 | <kbd>⌃</kbd><kbd>⌘</kbd><kbd>V</kbd> | Open the panel (recordable) |
 | <kbd>←</kbd> <kbd>→</kbd> | Move the selection |
 | <kbd>Return</kbd> | Paste the selected clip |
+| <kbd>Space</kbd> | Preview the selected clip (or click its eye button) |
+| <kbd>⌘</kbd><kbd>C</kbd> in the preview | Copy the selected text, or the whole clip if nothing is selected |
 | <kbd>⌘</kbd><kbd>⌫</kbd> | Remove the selected clip |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> | Move the selected card |
 | <kbd>⌘</kbd><kbd>Y</kbd> | Toggle history by day |

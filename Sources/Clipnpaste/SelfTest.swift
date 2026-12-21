@@ -85,6 +85,7 @@ extension PanelController {
         let firstID = model.clips.first?.id
         key(kVK_RightArrow, [.command, .option]); await settle()
         check("⌥⌘→ moves the card one place", model.selectedIndex == 1 && model.clips.firstIndex { $0.id == firstID } == 1)
+        key(kVK_Tab); check("Tab → preview", model.focus == .preview)
         key(kVK_Tab); check("Tab → copy", model.focus == .copy)
         key(kVK_Tab); check("Tab → remove", model.focus == .remove)
         key(kVK_Tab); check("Tab → History button", model.focus == .history && content.topBar.history.focused)
@@ -110,6 +111,53 @@ extension PanelController {
         click(removePoint); await settle()
         check("a click on card 0's Remove removes it", model.clips.count == count - 3)
         count = model.clips.count
+
+        // The preview modal: the eye button, Space, selecting and copying part of the text, Esc.
+        func previewKey(_ code: Int, _ flags: NSEvent.ModifierFlags = [], _ chars: String = "") -> Bool {
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                           windowNumber: preview.window.windowNumber, context: nil, characters: chars,
+                                           charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))
+            else { return false }
+            return preview.key(e)
+        }
+        if let ti = model.clips.firstIndex(where: { $0.kind == .text && ($0.plainText?.count ?? 0) > 4 }) {
+            let tid = model.clips[ti].id
+            let cardRect = board.restingRect(tid) ?? .zero
+            click(cardPoint(ti, dx: cardRect.width / 2 - 84, dy: cardRect.height / 2 - 17)); await settle()
+            check("the eye button opens the preview of its card", preview.isShown && preview.clipID == tid && model.selectedID == tid,
+                  "shown \(preview.isShown), clip \(String(describing: preview.clipID))")
+            check("the preview shows the whole text, not editable", preview.textView?.string == model.clips[ti].plainText
+                  && preview.textView?.isEditable == false && preview.textView?.isSelectable == true)
+            check("the preview grows out of its card and rests sharp", preview.fx.grow.v == 1 && preview.fx.op.v == 1 && preview.fx.blur.v == 0)
+            var copiedFromPreview: UUID?
+            copyInterceptor = { copiedFromPreview = $0 }
+            preview.textView?.setSelectedRange(NSRange(location: 0, length: 3))
+            let want = String((model.clips[ti].plainText ?? "").utf16.prefix(3)) ?? ""
+            _ = previewKey(kVK_ANSI_C, .command, "c")
+            check("⌘C copies only the selected text", preview.selectedText() == want && copiedFromPreview == tid && preview.model.mark == .done,
+                  "selected \(preview.selectedText() ?? "nil")")
+            copiedFromPreview = nil
+            preview.textView?.setSelectedRange(NSRange(location: 0, length: 0))
+            _ = previewKey(kVK_ANSI_C, .command, "c")
+            check("⌘C with nothing selected copies the whole clip", copiedFromPreview == tid && model.marks[tid] == .done)
+            copyInterceptor = nil
+            _ = previewKey(kVK_ANSI_A, .command, "a")
+            check("⌘A selects all the text", preview.selectedText() == model.clips[ti].plainText)
+            _ = previewKey(kVK_Escape); await settle()
+            check("Esc closes the preview; the panel stays open", !preview.holdsPanel && isOpen && !preview.window.isVisible)
+            key(kVK_Space); await settle()
+            check("Space opens the preview of the selected card", preview.isShown && preview.clipID == model.selectedID)
+            _ = previewKey(kVK_Space, [], " "); await settle()
+            check("Space closes it again", !preview.holdsPanel && isOpen)
+        } else {
+            check("a text clip to preview", false, "none in the demo clips")
+        }
+        if let ii = model.clips.firstIndex(where: { $0.kind == .image && !model.missing.contains($0.id) }) {
+            select(model.clips[ii].id)
+            key(kVK_Space); await settle()
+            check("an image opens in the preview", preview.isShown && preview.textView == nil && preview.model.image != nil)
+            _ = previewKey(kVK_Escape); await settle()
+        }
 
         // A click pastes; a press that moves less than 4 pt is still a click.
         var pasted: UUID?
@@ -396,6 +444,28 @@ extension PanelController {
             for i in 1...20 { mouse(.leftMouseDragged, NSPoint(x: p.x, y: p.y + up * CGFloat(i) / 20)); await wait(16) }
         case "grid3":
             stepRows(1); await wait(400); stepRows(1)
+        case "preview-text", "preview-select", "preview-long", "preview-image":
+            // The preview modal, for screenshots: a short text, a selection with the copy
+            // checkmark, the long text or an image (add --slow-motion 10 to catch the grow).
+            let wantImage = name == "preview-image"
+            let pick = model.clips.firstIndex { c in
+                guard !model.missing.contains(c.id) else { return false }
+                if wantImage { return c.kind == .image }
+                let n = c.plainText?.count ?? 0
+                return c.kind == .text && (name == "preview-long" ? n > 1500 : n > 60 && n < 600)
+            } ?? 0
+            select(model.clips[pick].id); await wait(300)
+            showPreview(model.clips[pick].id)
+            await wait(500)
+            if name == "preview-select", let tv = preview.textView {
+                tv.setSelectedRange(NSRange(location: 0, length: min(48, (tv.string as NSString).length)))
+                preview.model.mark = .done
+                preview.model.hovered = .copy
+                await wait(300)
+            }
+            let args = ProcessInfo.processInfo.arguments
+            if let i = args.firstIndex(of: "--shot"), args.indices.contains(i + 1) { preview.snapshot(to: args[i + 1]) }
+            debugLog("scene \(name) ready: modal \(preview.modalScreenRect)")
         case "history":
             toggleHistory()
         case "measure":

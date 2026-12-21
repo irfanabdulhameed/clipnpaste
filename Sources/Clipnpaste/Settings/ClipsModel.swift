@@ -270,6 +270,8 @@ final class ClipsModel {
             switch button {
             case .copy: copy(id)
             case .remove: delete([id])
+            // The Settings grid draws no preview button.
+            case .preview: break
             }
         } else if openOnRelease {
             openOnRelease = false

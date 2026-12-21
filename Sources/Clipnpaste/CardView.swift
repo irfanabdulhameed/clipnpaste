@@ -14,6 +14,8 @@ struct CardView: View {
     /// The drag preview: an opaque card with no ring and no buttons.
     var preview = false
     var look: CardLook?
+    /// The eye button that opens the preview modal. The Settings grid leaves it out.
+    var showsPreviewButton = true
 
     private var w: CGFloat { CGFloat(geometry.cardWidth) }
     private var h: CGFloat { CGFloat(geometry.cardHeight) }
@@ -79,6 +81,13 @@ struct CardView: View {
             Spacer(minLength: 0)
             if state.buttonsShown && !preview {
                 HStack(spacing: 4) {
+                    if showsPreviewButton {
+                        CardButtonView(
+                            symbol: "eye", help: "Preview",
+                            hovered: state.hoveredButton == .preview, pressed: state.pressedButton == .preview,
+                            focused: state.focus == .preview, disabled: state.missing, theme: theme,
+                            look: look, button: .preview)
+                    }
                     CardButtonView(
                         symbol: copySymbol, help: "Copy",
                         hovered: state.hoveredButton == .copy, pressed: state.pressedButton == .copy,
@@ -234,12 +243,14 @@ private struct ThumbBlurIn: ViewModifier {
 /// the views read the published values, so only the part that moves is redrawn.
 @MainActor @Observable
 final class CardLook: MotionTarget {
+    private(set) var previewScale = 1.0
     private(set) var copyScale = 1.0
     private(set) var removeScale = 1.0
     /// CSS pixels.
     private(set) var thumbBlur = 0.0
     private(set) var thumbOpacity = 1.0
 
+    let preview: Anim
     let copy: Anim
     let remove: Anim
     let ib: Anim
@@ -248,17 +259,32 @@ final class CardLook: MotionTarget {
     @ObservationIgnored var isLive: () -> Bool = { false }
 
     init() {
+        preview = Anim(1, owner: nil, eps: 0.0005)
         copy = Anim(1, owner: nil, eps: 0.0005)
         remove = Anim(1, owner: nil, eps: 0.0005)
         ib = Anim(0, owner: nil, eps: 0.05)
         io = Anim(1, owner: nil, eps: 0.002)
-        for a in [copy, remove, ib, io] { a.owner = self }
+        for a in [preview, copy, remove, ib, io] { a.owner = self }
     }
 
-    func anim(_ b: CardButton) -> Anim { b == .copy ? copy : remove }
-    func scale(_ b: CardButton) -> Double { b == .copy ? copyScale : removeScale }
+    func anim(_ b: CardButton) -> Anim {
+        switch b {
+        case .preview: preview
+        case .copy: copy
+        case .remove: remove
+        }
+    }
+
+    func scale(_ b: CardButton) -> Double {
+        switch b {
+        case .preview: previewScale
+        case .copy: copyScale
+        case .remove: removeScale
+        }
+    }
 
     func render() {
+        if previewScale != preview.v { previewScale = preview.v }
         if copyScale != copy.v { copyScale = copy.v }
         if removeScale != remove.v { removeScale = remove.v }
         if thumbBlur != ib.v { thumbBlur = ib.v }
@@ -283,6 +309,7 @@ final class CardLook: MotionTarget {
 
     /// Back to rest, for a cell that is put away or reused.
     func rest() {
+        preview.set(1)
         copy.set(1)
         remove.set(1)
         ib.set(0)

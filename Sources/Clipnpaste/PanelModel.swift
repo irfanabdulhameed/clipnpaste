@@ -55,8 +55,8 @@ struct PanelGeometry: Equatable {
     func maxScroll(count: Int) -> CGFloat { CGFloat(max(0, contentWidth(count: count) - width)) }
 }
 
-enum CardButton: Sendable { case copy, remove }
-enum FocusZone: Sendable { case card, copy, remove, history }
+enum CardButton: Sendable { case preview, copy, remove }
+enum FocusZone: Sendable { case card, preview, copy, remove, history }
 enum CopyMark: Sendable { case done, failed }
 
 /// What one card shows besides its clip.
