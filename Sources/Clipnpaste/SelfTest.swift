@@ -143,6 +143,7 @@ extension PanelController {
             copyInterceptor = nil
             _ = previewKey(kVK_ANSI_A, .command, "a")
             check("⌘A selects all the text", preview.selectedText() == model.clips[ti].plainText)
+            check("text has no save button", !preview.model.canSave)
             _ = previewKey(kVK_Escape); await settle()
             check("Esc closes the preview; the panel stays open", !preview.holdsPanel && isOpen && !preview.window.isVisible)
             key(kVK_Space); await settle()
@@ -156,6 +157,19 @@ extension PanelController {
             select(model.clips[ii].id)
             key(kVK_Space); await settle()
             check("an image opens in the preview", preview.isShown && preview.textView == nil && preview.model.image != nil)
+            // Save to Downloads (a temporary folder here): the button, then ⌘S, never overwriting.
+            let fm = FileManager.default
+            let saveDir = fm.temporaryDirectory.appendingPathComponent("Clipnpaste self-test saves \(UUID().uuidString)")
+            try? fm.createDirectory(at: saveDir, withIntermediateDirectories: true)
+            preview.saveFolder = saveDir
+            preview.model.onSave()
+            let saved1 = (try? fm.contentsOfDirectory(atPath: saveDir.path)) ?? []
+            check("the save button copies the image into Downloads", saved1.count == 1 && preview.model.saveMark == .done, "\(saved1)")
+            _ = previewKey(kVK_ANSI_S, .command, "s")
+            let saved2 = (try? fm.contentsOfDirectory(atPath: saveDir.path)) ?? []
+            check("⌘S saves it again under a new name", saved2.count == 2, "\(saved2)")
+            try? fm.removeItem(at: saveDir)
+            preview.saveFolder = ImageSaver.downloads
             _ = previewKey(kVK_Escape); await settle()
         }
 

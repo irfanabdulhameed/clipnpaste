@@ -43,6 +43,9 @@ final class PreviewController {
     private var startScale = 0.94
     private var pressed: PreviewModel.Button?
     private var markToken: UUID?
+    private var saveToken: UUID?
+    /// Downloads; the self-test saves into a temporary folder instead.
+    var saveFolder: URL? = ImageSaver.downloads
     private var imageTask: Task<Void, Never>?
 
     init(controller: PanelController) {
@@ -64,6 +67,7 @@ final class PreviewController {
         root.onMouseExited = { [unowned self] in self.hover(at: nil) }
         model.onCopy = { [unowned self] in self.copyAll() }
         model.onClose = { [unowned self] in self.dismiss(returnKeyboard: true) }
+        model.onSave = { [unowned self] in self.saveImage() }
     }
 
     /// Open or leaving: the panel keeps itself open while the modal has the keyboard.
@@ -321,7 +325,9 @@ final class PreviewController {
         let y = f.maxY - Self.header / 2 - 14
         let close = NSRect(x: f.maxX - 12 - 28, y: y, width: 28, height: 28)
         let copy = close.offsetBy(dx: -32, dy: 0)
-        return [(.close, close.insetBy(dx: -2, dy: -2)), (.copy, copy.insetBy(dx: -2, dy: -2))]
+        var rects: [(PreviewModel.Button, NSRect)] = [(.close, close.insetBy(dx: -2, dy: -2)), (.copy, copy.insetBy(dx: -2, dy: -2))]
+        if model.canSave { rects.append((.save, copy.offsetBy(dx: -32, dy: 0).insetBy(dx: -2, dy: -2))) }
+        return rects
     }
 
     private func button(at p: NSPoint) -> PreviewModel.Button? {
@@ -379,6 +385,7 @@ final class PreviewController {
             if button(at: p) == b {
                 switch b {
                 case .copy: copyAll()
+                case .save: saveImage()
                 case .close: dismiss(returnKeyboard: true)
                 }
             }
@@ -428,6 +435,9 @@ final class PreviewController {
         case "a":
             textView?.selectAll(nil)
             return true
+        case "s":
+            if !e.isARepeat { saveImage() }
+            return true
         case "w":
             dismiss(returnKeyboard: true)
             return true
@@ -466,6 +476,23 @@ final class PreviewController {
         guard let id = clipID else { return }
         controller.copyFromPreview(id)
         confirmCopy(controller.model.marks[id] ?? .done)
+    }
+
+    /// An image's file, copied into Downloads. The save button turns into a checkmark inside a
+    /// 1.08 pop (a warning sign when it failed), and back after 1.5 s, as copy does.
+    func saveImage() {
+        guard model.canSave, let id = clipID, let clip = controller.model.clips.first(where: { $0.id == id }) else { return }
+        let saved = ImageSaver.save(clip, to: saveFolder)
+        controller.trace(saved.map { "preview saved the image to \($0.path)" } ?? "preview could not save the image")
+        model.saveMark = saved == nil ? .failed : .done
+        if !Motion.reduce { model.look.anim(PreviewModel.Button.save.cardButton).pop() }
+        let token = UUID()
+        saveToken = token
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.saveToken == token else { return }
+            self.model.saveMark = nil
+        }
     }
 
     /// The copy button flips to a checkmark inside a 1.08 pop, and back after 1.5 s (hard cuts).
@@ -507,8 +534,15 @@ final class PreviewFx: MotionTarget {
 @MainActor @Observable
 final class PreviewModel {
     enum Button: Sendable {
-        case copy, close
-        var cardButton: CardButton { self == .copy ? .copy : .remove }
+        case save, copy, close
+        /// The card's pop and dip slots: save borrows the eye's, which the modal doesn't show.
+        var cardButton: CardButton {
+            switch self {
+            case .save: .preview
+            case .copy: .copy
+            case .close: .remove
+            }
+        }
     }
 
     var clip: Clip?
@@ -517,12 +551,17 @@ final class PreviewModel {
     var hovered: Button?
     var pressed: Button?
     var mark: CopyMark?
+    var saveMark: CopyMark?
     var image: CGImage?
     var hasAlpha = false
     /// The buttons' pop and dip, as on a card.
     let look = CardLook()
     @ObservationIgnored var onCopy: () -> Void = {}
     @ObservationIgnored var onClose: () -> Void = {}
+    @ObservationIgnored var onSave: () -> Void = {}
+
+    /// Only images are saved; text is copied.
+    var canSave: Bool { clip?.kind == .image }
 
     func reset(_ clip: Clip, now: Date, theme: Theme) {
         self.clip = clip
@@ -531,6 +570,7 @@ final class PreviewModel {
         hovered = nil
         pressed = nil
         mark = nil
+        saveMark = nil
         image = nil
         hasAlpha = false
         look.rest()
@@ -561,6 +601,13 @@ struct PreviewHeader: View {
                 }
                 Spacer(minLength: 8)
                 HStack(spacing: 4) {
+                    if model.canSave {
+                        CardButtonView(symbol: saveSymbol, help: "Save to Downloads",
+                                       hovered: model.hovered == .save, pressed: model.pressed == .save,
+                                       focused: false, disabled: false, theme: theme, look: model.look, button: .preview)
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { model.onSave() }
+                    }
                     CardButtonView(symbol: copySymbol, help: "Copy",
                                    hovered: model.hovered == .copy, pressed: model.pressed == .copy,
                                    focused: false, disabled: false, theme: theme, look: model.look, button: .copy)
@@ -587,6 +634,14 @@ struct PreviewHeader: View {
         case .done: "checkmark"
         case .failed: "exclamationmark.triangle"
         case nil: "doc.on.doc"
+        }
+    }
+
+    private var saveSymbol: String {
+        switch model.saveMark {
+        case .done: "checkmark"
+        case .failed: "exclamationmark.triangle"
+        case nil: "square.and.arrow.down"
         }
     }
 
