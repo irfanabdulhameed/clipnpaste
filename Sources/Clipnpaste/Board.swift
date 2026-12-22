@@ -694,6 +694,11 @@ final class Board {
         motions[id]?.cell?.look.copy.pop()
     }
 
+    func saveConfirmed(_ id: UUID) {
+        guard !Motion.reduce else { return }
+        motions[id]?.cell?.look.save.pop()
+    }
+
     /// The scale a card is drawn at now (pop and dip included).
     func scale(of id: UUID) -> Double { motions[id]?.scale ?? 1 }
 

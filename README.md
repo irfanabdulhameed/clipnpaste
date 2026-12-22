@@ -63,7 +63,7 @@ Updates: Clipnpaste checks GitHub once a day and installs a new version by itsel
 | <kbd>Return</kbd> | Paste the selected clip |
 | <kbd>Space</kbd> | Preview the selected clip (or click its eye button) |
 | <kbd>⌘</kbd><kbd>C</kbd> in the preview | Copy the selected text, or the whole clip if nothing is selected |
-| <kbd>⌘</kbd><kbd>S</kbd> in an image preview | Save the image to Downloads (or click the save button) |
+| <kbd>⌘</kbd><kbd>S</kbd> in an image preview | Save the image to Downloads (or click the save button on the card or in the preview) |
 | <kbd>⌘</kbd><kbd>⌫</kbd> | Remove the selected clip |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>←</kbd> / <kbd>→</kbd> | Move the selected card |
 | <kbd>⌘</kbd><kbd>Y</kbd> | Toggle history by day |

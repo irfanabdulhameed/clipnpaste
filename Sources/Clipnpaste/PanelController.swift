@@ -34,6 +34,9 @@ final class PanelController {
     private var previousApp: NSRunningApplication?
     var press: Press?
     private var markTokens: [UUID: UUID] = [:]
+    private var saveTokens: [UUID: UUID] = [:]
+    /// Downloads; the self-test saves into a temporary folder instead.
+    var saveFolder: URL? = ImageSaver.downloads
 
     // Height, mode and gestures (see PanelController+Height.swift and CardDrag.swift).
     var rows = 1
@@ -754,6 +757,7 @@ final class PanelController {
         if let b = p.button {
             if case .button(let id, let upOn) = hit(event.locationInWindow), upOn == b, id == p.id {
                 switch b {
+                case .save: saveImage(p.id)
                 case .preview: showPreview(p.id)
                 case .copy: copy(p.id)
                 case .remove: remove(p.id)
@@ -800,12 +804,13 @@ final class PanelController {
         let v = board.viewport
         guard let (id, l) = board.card(at: CGPoint(x: x + v.minX, y: sy + v.minY)) else { return .panel }
         // 28 pt buttons, 6 pt from the right edge and 4 pt apart, centred in the 34 pt header:
-        // preview, copy, remove.
+        // save (image cards only), preview, copy, remove.
         if l.y >= 3, l.y < 31 {
             let right = CGFloat(model.geometry.cardWidth - 6)
             if l.x >= right - 28, l.x < right { return .button(id, .remove) }
             if l.x >= right - 60, l.x < right - 32 { return .button(id, .copy) }
             if l.x >= right - 92, l.x < right - 64 { return .button(id, .preview) }
+            if l.x >= right - 124, l.x < right - 96, clip(id)?.kind == .image { return .button(id, .save) }
         }
         return .card(id)
     }
@@ -940,7 +945,10 @@ final class PanelController {
     private func cycleFocus(_ d: Int) {
         guard let id = model.selectedID else { return }
         var zones: [FocusZone] = [.card]
-        if !model.missing.contains(id) { zones += [.preview, .copy] }
+        if !model.missing.contains(id) {
+            if clip(id)?.kind == .image { zones.append(.save) }
+            zones += [.preview, .copy]
+        }
         zones.append(.remove)
         if historyEnabled { zones.append(.history) }
         let i = zones.firstIndex(of: model.focus) ?? 0
@@ -956,6 +964,7 @@ final class PanelController {
         guard let id = model.selectedID else { return }
         switch model.focus {
         case .card: paste(id)
+        case .save: saveImage(id)
         case .preview: showPreview(id)
         case .copy: copy(id)
         case .remove: remove(id)
@@ -1089,6 +1098,27 @@ final class PanelController {
             self.markTokens[id] = nil
             self.model.marks[id] = nil
         }
+    }
+
+    /// Save to Downloads keeps the panel open; the button shows a checkmark for 1.5 s, as copy does.
+    /// Returns what happened, so the preview's own save button can show the same mark.
+    @discardableResult
+    func saveImage(_ id: UUID) -> CopyMark? {
+        guard let clip = clip(id), clip.kind == .image, isUsable(clip) else { return nil }
+        let saved = ImageSaver.save(clip, to: saveFolder)
+        trace(saved.map { "saved the image to \($0.path)" } ?? "could not save the image")
+        let mark: CopyMark = saved == nil ? .failed : .done
+        model.saveMarks[id] = mark
+        board.saveConfirmed(id)
+        let token = UUID()
+        saveTokens[id] = token
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard let self, self.saveTokens[id] == token else { return }
+            self.saveTokens[id] = nil
+            self.model.saveMarks[id] = nil
+        }
+        return mark
     }
 
     /// The selection moves to the right neighbour, or the left one if the card was last.

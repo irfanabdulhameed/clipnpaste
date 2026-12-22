@@ -16,6 +16,13 @@ struct CardView: View {
     var look: CardLook?
     /// The eye button that opens the preview modal. The Settings grid leaves it out.
     var showsPreviewButton = true
+    /// Save to Downloads, on image cards. The Settings grid leaves it out too.
+    var showsSaveButton = true
+
+    /// Image cards in the panel get a fourth button.
+    private var hasSave: Bool { showsSaveButton && clip.kind == .image }
+    /// The age next to the app icon, unless four buttons leave it no room on a narrow card.
+    private var showsTime: Bool { !(state.buttonsShown && !preview && hasSave) || w >= 228 }
 
     private var w: CGFloat { CGFloat(geometry.cardWidth) }
     private var h: CGFloat { CGFloat(geometry.cardHeight) }
@@ -74,13 +81,22 @@ struct CardView: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 16, height: 16)
-            Text(ClipText.time(clip.createdAt, now: now))
-                .font(.system(size: 11))
-                .foregroundStyle(theme.label2)
-                .lineLimit(1)
+            if showsTime {
+                Text(ClipText.time(clip.createdAt, now: now))
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.label2)
+                    .lineLimit(1)
+            }
             Spacer(minLength: 0)
             if state.buttonsShown && !preview {
                 HStack(spacing: 4) {
+                    if hasSave {
+                        CardButtonView(
+                            symbol: saveSymbol, help: "Save to Downloads",
+                            hovered: state.hoveredButton == .save, pressed: state.pressedButton == .save,
+                            focused: state.focus == .save, disabled: state.missing, theme: theme,
+                            look: look, button: .save)
+                    }
                     if showsPreviewButton {
                         CardButtonView(
                             symbol: "eye", help: "Preview",
@@ -111,6 +127,14 @@ struct CardView: View {
         case .done: "checkmark"
         case .failed: "exclamationmark.triangle"
         case nil: "doc.on.doc"
+        }
+    }
+
+    private var saveSymbol: String {
+        switch state.saveMark {
+        case .done: "checkmark"
+        case .failed: "exclamationmark.triangle"
+        case nil: "square.and.arrow.down"
         }
     }
 
@@ -243,6 +267,7 @@ private struct ThumbBlurIn: ViewModifier {
 /// the views read the published values, so only the part that moves is redrawn.
 @MainActor @Observable
 final class CardLook: MotionTarget {
+    private(set) var saveScale = 1.0
     private(set) var previewScale = 1.0
     private(set) var copyScale = 1.0
     private(set) var removeScale = 1.0
@@ -250,6 +275,7 @@ final class CardLook: MotionTarget {
     private(set) var thumbBlur = 0.0
     private(set) var thumbOpacity = 1.0
 
+    let save: Anim
     let preview: Anim
     let copy: Anim
     let remove: Anim
@@ -259,16 +285,18 @@ final class CardLook: MotionTarget {
     @ObservationIgnored var isLive: () -> Bool = { false }
 
     init() {
+        save = Anim(1, owner: nil, eps: 0.0005)
         preview = Anim(1, owner: nil, eps: 0.0005)
         copy = Anim(1, owner: nil, eps: 0.0005)
         remove = Anim(1, owner: nil, eps: 0.0005)
         ib = Anim(0, owner: nil, eps: 0.05)
         io = Anim(1, owner: nil, eps: 0.002)
-        for a in [preview, copy, remove, ib, io] { a.owner = self }
+        for a in [save, preview, copy, remove, ib, io] { a.owner = self }
     }
 
     func anim(_ b: CardButton) -> Anim {
         switch b {
+        case .save: save
         case .preview: preview
         case .copy: copy
         case .remove: remove
@@ -277,6 +305,7 @@ final class CardLook: MotionTarget {
 
     func scale(_ b: CardButton) -> Double {
         switch b {
+        case .save: saveScale
         case .preview: previewScale
         case .copy: copyScale
         case .remove: removeScale
@@ -284,6 +313,7 @@ final class CardLook: MotionTarget {
     }
 
     func render() {
+        if saveScale != save.v { saveScale = save.v }
         if previewScale != preview.v { previewScale = preview.v }
         if copyScale != copy.v { copyScale = copy.v }
         if removeScale != remove.v { removeScale = remove.v }
@@ -309,6 +339,7 @@ final class CardLook: MotionTarget {
 
     /// Back to rest, for a cell that is put away or reused.
     func rest() {
+        save.set(1)
         preview.set(1)
         copy.set(1)
         remove.set(1)

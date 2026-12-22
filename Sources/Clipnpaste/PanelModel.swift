@@ -55,8 +55,8 @@ struct PanelGeometry: Equatable {
     func maxScroll(count: Int) -> CGFloat { CGFloat(max(0, contentWidth(count: count) - width)) }
 }
 
-enum CardButton: Sendable { case preview, copy, remove }
-enum FocusZone: Sendable { case card, preview, copy, remove, history }
+enum CardButton: Sendable { case save, preview, copy, remove }
+enum FocusZone: Sendable { case card, save, preview, copy, remove, history }
 enum CopyMark: Sendable { case done, failed }
 
 /// What one card shows besides its clip.
@@ -69,6 +69,8 @@ struct CardState: Equatable {
     /// Keyboard focus; only the selected card has it.
     var focus: FocusZone?
     var mark: CopyMark?
+    /// The save button's checkmark (or warning), after Save to Downloads.
+    var saveMark: CopyMark?
     var missing = false
     /// Card buttons set to Always in Settings.
     var buttonsAlways = false
@@ -89,6 +91,7 @@ final class PanelModel {
     var pressedCard: UUID?
     var pressedButton: CardButton?
     var marks: [UUID: CopyMark] = [:]
+    var saveMarks: [UUID: CopyMark] = [:]
     var missing: Set<UUID> = []
     var needsAccessibility = false
     /// Pasteboard privacy is set to ask or deny: the second banner.
@@ -119,6 +122,7 @@ final class PanelModel {
             pressedButton: isPressed ? pressedButton : nil,
             focus: selectedID == id ? focus : nil,
             mark: marks[id],
+            saveMark: saveMarks[id],
             missing: missing.contains(id),
             buttonsAlways: buttonsAlways
         )

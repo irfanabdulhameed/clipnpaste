@@ -270,8 +270,8 @@ final class ClipsModel {
             switch button {
             case .copy: copy(id)
             case .remove: delete([id])
-            // The Settings grid draws no preview button.
-            case .preview: break
+            // The Settings grid draws no preview or save button.
+            case .preview, .save: break
             }
         } else if openOnRelease {
             openOnRelease = false

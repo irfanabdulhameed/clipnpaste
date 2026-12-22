@@ -85,6 +85,9 @@ extension PanelController {
         let firstID = model.clips.first?.id
         key(kVK_RightArrow, [.command, .option]); await settle()
         check("⌥⌘→ moves the card one place", model.selectedIndex == 1 && model.clips.firstIndex { $0.id == firstID } == 1)
+        if model.selectedID.flatMap(clip)?.kind == .image {
+            key(kVK_Tab); check("Tab → save (an image card)", model.focus == .save)
+        }
         key(kVK_Tab); check("Tab → preview", model.focus == .preview)
         key(kVK_Tab); check("Tab → copy", model.focus == .copy)
         key(kVK_Tab); check("Tab → remove", model.focus == .remove)
@@ -161,16 +164,25 @@ extension PanelController {
             let fm = FileManager.default
             let saveDir = fm.temporaryDirectory.appendingPathComponent("Clipnpaste self-test saves \(UUID().uuidString)")
             try? fm.createDirectory(at: saveDir, withIntermediateDirectories: true)
-            preview.saveFolder = saveDir
+            saveFolder = saveDir
             preview.model.onSave()
+            check("the card shows the save mark too", model.saveMarks[model.clips[ii].id] == .done)
             let saved1 = (try? fm.contentsOfDirectory(atPath: saveDir.path)) ?? []
             check("the save button copies the image into Downloads", saved1.count == 1 && preview.model.saveMark == .done, "\(saved1)")
             _ = previewKey(kVK_ANSI_S, .command, "s")
             let saved2 = (try? fm.contentsOfDirectory(atPath: saveDir.path)) ?? []
             check("⌘S saves it again under a new name", saved2.count == 2, "\(saved2)")
-            try? fm.removeItem(at: saveDir)
-            preview.saveFolder = ImageSaver.downloads
             _ = previewKey(kVK_Escape); await settle()
+            // The card's own save button, reached with Tab and pressed with Return.
+            model.focus = .card
+            key(kVK_Tab)
+            check("Tab on an image card reaches its save button first", model.focus == .save)
+            key(kVK_Return); await settle()
+            let saved3 = (try? fm.contentsOfDirectory(atPath: saveDir.path)) ?? []
+            check("the card's save button saves the image, the panel stays open", saved3.count == 3 && isOpen, "\(saved3)")
+            model.focus = .card
+            try? fm.removeItem(at: saveDir)
+            saveFolder = ImageSaver.downloads
         }
 
         // A click pastes; a press that moves less than 4 pt is still a click.

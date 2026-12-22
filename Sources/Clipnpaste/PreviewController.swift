@@ -44,8 +44,6 @@ final class PreviewController {
     private var pressed: PreviewModel.Button?
     private var markToken: UUID?
     private var saveToken: UUID?
-    /// Downloads; the self-test saves into a temporary folder instead.
-    var saveFolder: URL? = ImageSaver.downloads
     private var imageTask: Task<Void, Never>?
 
     init(controller: PanelController) {
@@ -481,10 +479,8 @@ final class PreviewController {
     /// An image's file, copied into Downloads. The save button turns into a checkmark inside a
     /// 1.08 pop (a warning sign when it failed), and back after 1.5 s, as copy does.
     func saveImage() {
-        guard model.canSave, let id = clipID, let clip = controller.model.clips.first(where: { $0.id == id }) else { return }
-        let saved = ImageSaver.save(clip, to: saveFolder)
-        controller.trace(saved.map { "preview saved the image to \($0.path)" } ?? "preview could not save the image")
-        model.saveMark = saved == nil ? .failed : .done
+        guard model.canSave, let id = clipID, let mark = controller.saveImage(id) else { return }
+        model.saveMark = mark
         if !Motion.reduce { model.look.anim(PreviewModel.Button.save.cardButton).pop() }
         let token = UUID()
         saveToken = token
@@ -535,10 +531,10 @@ final class PreviewFx: MotionTarget {
 final class PreviewModel {
     enum Button: Sendable {
         case save, copy, close
-        /// The card's pop and dip slots: save borrows the eye's, which the modal doesn't show.
+        /// The card's pop and dip slots.
         var cardButton: CardButton {
             switch self {
-            case .save: .preview
+            case .save: .save
             case .copy: .copy
             case .close: .remove
             }
@@ -604,7 +600,7 @@ struct PreviewHeader: View {
                     if model.canSave {
                         CardButtonView(symbol: saveSymbol, help: "Save to Downloads",
                                        hovered: model.hovered == .save, pressed: model.pressed == .save,
-                                       focused: false, disabled: false, theme: theme, look: model.look, button: .preview)
+                                       focused: false, disabled: false, theme: theme, look: model.look, button: .save)
                             .accessibilityAddTraits(.isButton)
                             .accessibilityAction { model.onSave() }
                     }
